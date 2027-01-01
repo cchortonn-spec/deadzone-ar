@@ -25,11 +25,24 @@
   --radius: 0.3rem;
 
   /* The world drawn behind the game when the camera is off. */
-  --night: #2f4b4c;
-  --night-ground: #474b43;
+  --night: #17242a;
+  --night-ground: #d9d2c4;
+  --night-bark: #a3adb0;
+  --mist: #6d8088;
   --blood: #8c140e;
   --blood-pool: #3d0805;
   --dirt: #4a3b2b;
+  --blood-mist: #5c0b07;
+  --smoke: #b9b6ac;
+  --bark: #6b5236;
+  --brass: #8f7136;
+  --leaf-1: #8a5a24;
+  --leaf-2: #6d4a22;
+  --leaf-3: #a0762f;
+  --leaf-4: #5b5a2b;
+
+  /* How dark the camera picture is made. The zombies are darkened to match it. */
+  --camera-brightness: 0.8;
   --hud-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 12px rgb(0 0 0 / 0.55);
 }
 
@@ -99,7 +112,7 @@
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
-  .results { @apply grid grid-cols-4 gap-3; }
+  .results { @apply grid grid-cols-3 gap-x-3 gap-y-2; }
   .results dt { @apply text-base text-muted-foreground; }
   .results dd { @apply text-3xl font-bold tabular-nums; }
 
@@ -110,7 +123,26 @@
     }
     .menu-panel { margin-inline: 0; max-width: 23rem; gap: 0.8rem; }
     .menu[data-phase="paused"] .menu-panel { margin-inline: auto; }
-    .menu-panel h1 { font-size: clamp(2.75rem, 13vh, 5rem); }
+    .menu-panel h1 { font-size: clamp(2.5rem, 11vh, 5rem); }
+    .menu[data-phase="over"] .menu-panel { gap: 0.5rem; }
+    .results { row-gap: 0.1rem; }
+    .results dd { @apply text-2xl; }
+  }
+
+  /* Camera picture and effects */
+  .stage { @apply absolute inset-0; }
+  .camera-picture {
+    @apply absolute inset-0 h-full w-full object-cover;
+    filter: brightness(var(--camera-brightness)) saturate(0.74) contrast(1.1);
+  }
+  .vignette {
+    @apply pointer-events-none absolute inset-0;
+    background: radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 0.55) 125%);
+  }
+  .claws {
+    @apply pointer-events-none absolute inset-0 h-full w-full;
+    fill: var(--blood);
+    animation: claws 900ms ease-out forwards;
   }
 
   /* In-game display */
@@ -142,8 +174,9 @@
 
   .reward {
     @apply absolute text-2xl font-bold whitespace-nowrap;
-    top: calc(50% - 2.25rem);
-    left: calc(50% + 2rem);
+    top: calc(50% - 5rem);
+    left: 50%;
+    translate: -50%;
     animation: reward 900ms ease-out forwards;
   }
   .level-up {
@@ -154,8 +187,10 @@
     animation: level-up 3200ms ease-out;
   }
   .level-up-title { @apply text-5xl leading-none font-extrabold; }
+  @media (orientation: landscape) { .reward { top: calc(50% - 2.25rem); left: calc(50% + 2rem); translate: none; } }
   .threat { @apply absolute top-1/2 mt-10 flex items-center text-2xl font-bold; color: var(--destructive); }
   .threat svg { @apply size-9; }
+  .threat { animation: threat 420ms ease-in-out infinite alternate; }
   .hurt-flash {
     @apply pointer-events-none absolute inset-0;
     background: radial-gradient(ellipse at center, transparent 25%, var(--blood) 115%);
@@ -169,9 +204,12 @@
 
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes level-up { 0% { opacity: 0; transform: scale(1.12); } 10%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes threat { from { opacity: 1; } to { opacity: 0.45; } }
+@keyframes claws { 0% { opacity: 0; clip-path: inset(0 0 100% 0); } 12% { opacity: 0.95; clip-path: inset(0); } 55% { opacity: 0.8; } 100% { opacity: 0; clip-path: inset(0); } }
 @keyframes reward { 20% { opacity: 1; } to { opacity: 0; transform: translateY(-1.5rem); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .reward, .level-up { animation-name: fade-out; }
+  .reward, .level-up, .claws { animation-name: fade-out; }
+  .threat { animation: none; }
   .level-up { opacity: 1; animation-fill-mode: forwards; }
 }

@@ -105,8 +105,9 @@ export function createZombie(id: number, runner = false): ZombieRig {
     limpSide: chance(id, 5) > 0.5 ? 1 : -1,
     slump: chance(id, 6),
     headTilt: (chance(id, 7) - 0.5) * 0.75,
-    armL: runner ? 0.1 : chance(id, 8) ** 1.5,
-    armR: runner ? 0.1 : chance(id, 9) ** 1.5,
+    // Some runners pump their arms, others already have them stretched out towards you.
+    armL: runner ? (chance(id, 8) > 0.6 ? 0.75 : 0.05) : chance(id, 8) ** 1.5,
+    armR: runner ? (chance(id, 9) > 0.6 ? 0.85 : 0.05) : chance(id, 9) ** 1.5,
     voice: lerp(0.84, 1.14, chance(id, 10)) * (runner ? 1.06 : 1),
     offset: chance(id, 11) * 50,
   };
@@ -180,7 +181,7 @@ function plantFoot(bones: ZombieRig["bones"], side: "L" | "R", x: number, y: num
 }
 
 /** Each foot is on the ground for this share of a cycle. */
-const stance = (runner: boolean) => (runner ? 0.42 : 0.64);
+const stance = (runner: boolean, pace: number) => (runner ? lerp(0.44, 0.3, clamp((pace - 1) / 3, 0, 1)) : 0.64);
 
 /** Counts footfalls, so the game can play a step sound when it changes. */
 export const footfalls = (phase: number) => Math.floor(phase * 2);
@@ -188,9 +189,11 @@ export const footfalls = (phase: number) => Math.floor(phase * 2);
 export function poseZombie(rig: ZombieRig, p: ZombiePose) {
   const { bones, traits } = rig;
   const run = traits.runner ? 1 : 0;
+  /** 0 is a jog, 1 is a flat-out sprint. */
+  const sprint = run * clamp((p.pace - 1.2) / 2, 0, 1);
   const t = p.age + traits.offset;
   const moving = clamp(p.pace / 0.22, 0, 1);
-  const on = stance(traits.runner);
+  const on = stance(traits.runner, p.pace);
   const travel = (strideLength(p.pace, traits.runner) * on * moving) / rig.width;
   const cycle = Math.cos(p.phase * TURN);
   const weight = Math.cos((p.phase - on / 2) * TURN);
@@ -211,13 +214,13 @@ export function poseZombie(rig: ZombieRig, p: ZombiePose) {
   Hips.position.set(
     weight * lerp(0.03, 0.018, run) * moving + sway * 0.012 + traits.limpSide * onBadLeg * limp * 0.03,
     0.9 - lerp(0.03, 0.055, run) - traits.slump * 0.025
-      + Math.cos(p.phase * TURN * 2) * lerp(-0.016, 0.03, run) * moving
+      + Math.cos(p.phase * TURN * 2) * lerp(-0.016, 0.03 + sprint * 0.022, run) * moving
       - onBadLeg * limp * 0.035 - crouch * 0.3 - slam * 0.05 - hit * 0.04,
     slam * 0.12 - wind * 0.05 - hit * 0.07 + run * moving * 0.03,
   );
-  turn(Hips, 0.05 + run * moving * 0.13 + crouch * 0.35 + slam * 0.12, -cycle * lerp(0.1, 0.16, run) * moving, weight * 0.05 * moving - traits.limpSide * onBadLeg * limp * 0.06);
+  turn(Hips, 0.05 + run * moving * 0.13 + sprint * 0.14 + crouch * 0.35 + slam * 0.12, -cycle * lerp(0.1, 0.16, run) * moving, weight * 0.05 * moving - traits.limpSide * onBadLeg * limp * 0.06);
 
-  const hunch = 0.12 + traits.slump * 0.14 + run * moving * 0.1;
+  const hunch = 0.12 + traits.slump * 0.14 + run * moving * 0.1 + sprint * 0.07;
   turn(Spine, hunch + breath * 0.012 + crouch * 0.3 + slam * 0.16 - wind * 0.1 - hit * 0.22, cycle * 0.07 * moving + p.flinchSide * hit * 0.25, -weight * 0.05 * moving + sway * 0.025);
   turn(
     Chest,
@@ -228,7 +231,7 @@ export function poseZombie(rig: ZombieRig, p: ZombiePose) {
 
   // The head hangs loose: it follows each step slightly late, and lolls to its favourite side.
   const late = Math.cos((p.phase - 0.11) * TURN * 2), lateSide = Math.cos((p.phase - on / 2 - 0.1) * TURN);
-  const level = -(hunch * 1.7 + 0.05 + run * moving * 0.1 + crouch * 0.6);
+  const level = -(hunch * 1.7 + 0.05 + run * moving * 0.1 + sprint * 0.2 + crouch * 0.6);
   turn(Neck, 0.1 + level * 0.45 + late * 0.03 * moving - hit * 0.2, sway * 0.08, lateSide * 0.05 * moving + traits.headTilt * 0.35);
   turn(
     Head,
@@ -243,7 +246,7 @@ export function poseZombie(rig: ZombieRig, p: ZombiePose) {
     const base = side === "L" ? traits.armL : traits.armR;
     const up = Math.max(base, p.reach * lerp(0.75, 1, base));
     const drift = Math.sin(t * 1.1 + s * 1.9) * 0.07 + Math.sin(t * 2.3 + s) * 0.03;
-    const swing = cycle * s * moving * lerp(0.2, 0.55, run) * (1 - up * 0.7);
+    const swing = cycle * s * moving * lerp(0.2, 0.55 + sprint * 0.3, run) * (1 - up * 0.7);
     let forward = lerp(-0.05, -1.42, up) + swing + drift - run * moving * 0.25 * (1 - up);
     let elbow = lerp(-0.22, -0.28, up) - run * moving * (1 - up) * 1.05 + Math.min(0, swing) * 0.5 - drift;
     let out = lerp(0.09, -0.02, up) + Math.abs(drift) * 0.4;
@@ -278,8 +281,8 @@ export function poseZombie(rig: ZombieRig, p: ZombiePose) {
     } else {
       const u = (along - on) / (1 - on);
       z = travel * (ease(u) - 0.5);
-      lift = bump(u) * lerp(0.06, 0.15, run) * moving * (1 - bad * 0.85);
-      pitch = (lerp(lerp(0.5, 0.75, run), -0.2 * (1 - run), ease(u)) * (1 - bad * 0.5) + bad * 0.35 * bump(u)) * moving;
+      lift = bump(u ** lerp(1, 0.75, sprint)) * lerp(0.06, 0.15 + sprint * 0.24, run) * moving * (1 - bad * 0.85);
+      pitch = (lerp(lerp(0.5, 0.75 + sprint * 0.5, run), -0.2 * (1 - run), ease(u)) * (1 - bad * 0.5) + bad * 0.35 * bump(u)) * moving;
     }
     z -= bad * 0.06;
     const heelUp = Math.max(0, Math.sin(pitch)) * 0.13;

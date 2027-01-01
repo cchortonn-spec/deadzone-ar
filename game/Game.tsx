@@ -1,7 +1,7 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LEVEL, levelRules, PISTOL } from "./config";
-import { Hud } from "./Hud";
+import { LEVEL, PISTOL } from "./config";
+import { Claws, Hud } from "./Hud";
 import { Menu } from "./Menu";
 import { loadModels } from "./models";
 import { look, requestMotion } from "./sensors";
@@ -9,7 +9,7 @@ import { fetchVoices, pauseSound, setMuted, sound, unlockSound } from "./sound";
 import { MenuScene, World, type WorldHandle } from "./World";
 
 type Phase = "menu" | "play" | "paused" | "over";
-const fresh = { health: 100, ammo: PISTOL.magazine, reserve: PISTOL.reserve, score: 0, kills: 0, headshots: 0, level: 1 };
+const fresh = { health: 100, ammo: PISTOL.magazine, reserve: PISTOL.reserve, score: 0, kills: 0, headshots: 0, level: 1, shots: 0, hits: 0, quickest: 0 };
 
 /** Private browsing can block storage, and the game should still run without it. */
 const store = {
@@ -28,6 +28,7 @@ export default function Game() {
   const [marker, setMarker] = useState<"" | "hit" | "head">("");
   const [reward, setReward] = useState<{ id: number; text: string } | null>(null);
   const [hurt, setHurt] = useState(0);
+  const [trees, setTrees] = useState(0);
   const [threat, setThreat] = useState("");
   const [notice, setNotice] = useState("");
   const [best, setBest] = useState(() => Number(store.get("deadzone-best")) || 0);
@@ -35,6 +36,7 @@ export default function Game() {
   const [quiet, setQuiet] = useState(() => store.get("deadzone-muted") === "1");
   const video = useRef<HTMLVideoElement>(null);
   const world = useRef<WorldHandle>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const lastShot = useRef(0);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
 
@@ -55,7 +57,7 @@ export default function Game() {
 
   async function startCamera() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
       if (!video.current) { stream.getTracks().forEach((t) => t.stop()); return false; }
       video.current.srcObject = stream;
       await video.current.play();
@@ -77,7 +79,7 @@ export default function Game() {
     if (useCamera && !(await startCamera())) messages.push("Camera unavailable, so you are playing without it. To see your surroundings, allow camera access in your browser.");
     if (!motion) messages.push("Motion access is off. Drag the screen to look around.");
     setNotice(messages.join(" "));
-    setHud(fresh); setReloading(false); setThreat(""); setReward(null); setMarker(""); setHurt(0);
+    setHud(fresh); setReloading(false); setThreat(""); setReward(null); setMarker(""); setHurt(0); setTrees(0);
     setRun((r) => r + 1); setStarting(false); setPhase("play");
   }
 
@@ -137,6 +139,14 @@ export default function Game() {
     return () => clearTimeout(t);
   }, [marker, hud.ammo]);
 
+  /** Jolts the camera picture and the zombies together. */
+  const shake = useCallback((pixels: number, ms: number) => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const r = () => (Math.random() - 0.5) * 2 * pixels;
+    const jolt = Array.from({ length: 5 }, (_, i) => ({ transform: `translate(${r() * (1 - i / 5)}px, ${r() * (1 - i / 5)}px) scale(${1 + pixels / 180})` }));
+    stage.current?.animate([...jolt, { transform: "none" }], { duration: ms, easing: "ease-out" });
+  }, []);
+
   const reload = () => { if (!reloading && hud.ammo < PISTOL.magazine && hud.reserve > 0) setReloading(true); };
 
   function fire() {
@@ -147,23 +157,27 @@ export default function Game() {
     const shot = world.current?.shoot();
     sound.shot();
     navigator.vibrate?.(30);
+    shake(2.5, 110);
     setHud((h) => ({
       ...h, ammo: h.ammo - 1, score: h.score + (shot?.points ?? 0),
       kills: h.kills + (shot?.killed ? 1 : 0), headshots: h.headshots + (shot?.head ? 1 : 0),
+      shots: h.shots + 1, hits: h.hits + (shot?.hit ? 1 : 0),
+      quickest: shot?.quick ? Math.min(h.quickest || Infinity, shot.quick) : h.quickest,
     }));
     if (shot?.hit) { sound.hit(shot.head); setMarker(shot.head ? "head" : "hit"); }
-    if (shot?.killed) setReward({ id: now, text: shot.head ? `Headshot +${shot.points}` : `+${shot.points}` });
+    if (shot?.killed) setReward({ id: now, text: `${shot.quick ? `${shot.quick.toFixed(2)}s ` : ""}${shot.head ? "Headshot " : shot.quick ? "Quick kill " : ""}+${shot.points}` });
   }
 
   const damage = useCallback((n: number) => {
     navigator.vibrate?.(150);
     sound.hurt();
+    shake(13, 380);
     setHud((h) => ({ ...h, health: Math.max(0, h.health - n) }));
     setHurt((h) => h + 1);
-  }, []);
+  }, [shake]);
 
   const levelUp = useCallback((level: number) => {
-    setHud((h) => ({ ...h, level, reserve: h.reserve + LEVEL.ammo }));
+    setHud((h) => ({ ...h, level, reserve: h.reserve + LEVEL.ammo, health: h.health > 0 ? Math.min(100, h.health + LEVEL.health) : 0 }));
   }, []);
 
   function moveLook(e: React.PointerEvent) {
@@ -181,23 +195,27 @@ export default function Game() {
       onPointerMove={moveLook}
       onPointerUp={() => { drag.current = null; }}
       onPointerCancel={() => { drag.current = null; }}>
-      <video ref={video} playsInline muted className="absolute inset-0 h-full w-full object-cover" />
-      {playing && (
-        <Canvas key={`run-${run}`} className="!absolute inset-0" camera={{ fov: 65, near: 0.03, position: [0, 0, 0] }} gl={{ alpha: true }} dpr={[1, 1.5]} frameloop={phase === "play" ? "always" : "demand"}>
-          <World ref={world} active={phase === "play"} night={!cameraOn} reloading={reloading} empty={hud.ammo === 0} onDamage={damage} onThreat={setThreat} onLevel={levelUp} />
-        </Canvas>
-      )}
+      <div ref={stage} className="stage">
+        <video ref={video} playsInline muted className="camera-picture" />
+        {playing && (
+          <Canvas key={`run-${run}`} className="!absolute inset-0" camera={{ fov: 65, near: 0.03, position: [0, 0, 0] }} gl={{ alpha: true }} dpr={[1, 1.5]} frameloop={phase === "play" ? "always" : "demand"}>
+            <World ref={world} video={video} active={phase === "play"} night={!cameraOn} reloading={reloading} empty={hud.ammo === 0} onDamage={damage} onThreat={setThreat} onLevel={levelUp} onTrees={setTrees} />
+          </Canvas>
+        )}
+      </div>
+      {playing && <div className="vignette" />}
       {!playing && models === "ready" && (
         <Canvas key="menu" className="!absolute inset-0" camera={{ fov: 65, near: 0.03, position: [0, 0, 0] }} dpr={[1, 1.5]}>
           <MenuScene />
         </Canvas>
       )}
       {phase === "play" && hurt > 0 && <div key={`hurt-${hurt}`} className="hurt-flash" />}
+      {phase === "play" && hurt > 0 && <Claws key={`claws-${hurt}`} flip={hurt % 2 === 0} />}
       {low && <div className="low-health" />}
       <div className="safe-area pointer-events-none absolute inset-0">
         {phase === "play" ? (
           <Hud {...hud} reloading={reloading} threat={threat} marker={marker} reward={reward} notice={notice}
-            runners={levelRules(hud.level).runnerChance > 0}
+            trees={cameraOn ? trees : null}
             onFire={fire} onReload={reload} onPause={() => setPhase("paused")} />
         ) : (
           <Menu {...hud} phase={phase} models={models} starting={starting} best={best} newBest={newBest} muted={quiet}

@@ -9,6 +9,10 @@ type Props = {
   kills: number;
   headshots: number;
   level: number;
+  shots: number;
+  hits: number;
+  /** Fastest kill in seconds, or 0 if none were quick enough. */
+  quickest: number;
   best: number;
   newBest: boolean;
   muted: boolean;
@@ -30,7 +34,7 @@ export function Menu(p: Props) {
         <h1>{title}</h1>
 
         {p.phase === "menu" && (
-          <p>They come from every side. Turn around to find them, and aim for the head.</p>
+          <p>They hide behind trees and run straight at you. Listen for rustling, turn fast and aim for the head.</p>
         )}
         {p.phase === "over" && <p>You made it to level {p.level}.</p>}
         {p.phase === "over" && (
@@ -38,6 +42,8 @@ export function Menu(p: Props) {
             <div><dt>Score</dt><dd>{p.score}</dd></div>
             <div><dt>Kills</dt><dd>{p.kills}</dd></div>
             <div><dt>Headshots</dt><dd>{p.headshots}</dd></div>
+            <div><dt>Hit rate</dt><dd>{p.shots ? Math.round((p.hits / p.shots) * 100) : 0}%</dd></div>
+            <div><dt>Fastest kill</dt><dd>{p.quickest ? `${p.quickest.toFixed(2)}s` : "–"}</dd></div>
             <div><dt>{p.newBest ? "New best" : "Best"}</dt><dd>{p.best}</dd></div>
           </dl>
         )}
@@ -65,7 +71,7 @@ export function Menu(p: Props) {
         <div className="flex items-center justify-between gap-4">
           <p className="text-base text-muted-foreground">
             {p.phase === "menu" && p.best > 0 ? `Best score ${p.best}. ` : ""}
-            {p.phase !== "paused" && "Clear some space around you first."}
+            {p.phase !== "paused" && "Stand somewhere clear and stay there. Turn, don't walk."}
           </p>
           <Button variant="ghost" className="h-12 px-3 text-base" aria-pressed={!p.muted} onClick={p.onMute}>
             {p.muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}{p.muted ? "Sound off" : "Sound on"}
