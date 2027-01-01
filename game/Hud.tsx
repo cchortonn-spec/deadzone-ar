@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Pause } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LEVEL } from "./config";
 
 type Props = {
   health: number;
@@ -7,6 +8,9 @@ type Props = {
   reserve: number;
   score: number;
   kills: number;
+  level: number;
+  /** True from the first level that has running zombies. */
+  runners: boolean;
   reloading: boolean;
   threat: string;
   marker: "" | "hit" | "head";
@@ -28,12 +32,19 @@ export function Hud(p: Props) {
         </div>
         <div className="text-center">
           <div className="hud-number text-4xl">{p.score}</div>
-          <div>{p.kills} {p.kills === 1 ? "kill" : "kills"}</div>
+          <div>Level {p.level}</div>
         </div>
         <div className="flex w-32 justify-end">
           <Button variant="secondary" className="pointer-events-auto size-12" aria-label="Pause" onClick={p.onPause}><Pause className="size-5" /></Button>
         </div>
       </div>
+
+      {p.level > 1 && (
+        <div key={p.level} className="level-up" role="status">
+          <div className="level-up-title">Level {p.level}</div>
+          <div>{p.runners && p.level === 2 ? "Some of them can run now" : "They are getting faster"}. +{LEVEL.ammo} bullets</div>
+        </div>
+      )}
 
       {p.notice && <p className="notice absolute inset-x-0 top-20 mx-auto max-w-sm text-center">{p.notice}</p>}
 

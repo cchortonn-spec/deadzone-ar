@@ -1,15 +1,15 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PISTOL } from "./config";
+import { LEVEL, levelRules, PISTOL } from "./config";
 import { Hud } from "./Hud";
 import { Menu } from "./Menu";
 import { loadModels } from "./models";
 import { look, requestMotion } from "./sensors";
-import { pauseSound, setMuted, sound, unlockSound } from "./sound";
+import { fetchVoices, pauseSound, setMuted, sound, unlockSound } from "./sound";
 import { MenuScene, World, type WorldHandle } from "./World";
 
 type Phase = "menu" | "play" | "paused" | "over";
-const fresh = { health: 100, ammo: PISTOL.magazine, reserve: PISTOL.reserve, score: 0, kills: 0, headshots: 0 };
+const fresh = { health: 100, ammo: PISTOL.magazine, reserve: PISTOL.reserve, score: 0, kills: 0, headshots: 0, level: 1 };
 
 /** Private browsing can block storage, and the game should still run without it. */
 const store = {
@@ -40,6 +40,7 @@ export default function Game() {
 
   const load = useCallback(() => {
     setModels("loading");
+    void fetchVoices().catch(() => {});
     loadModels().then(() => setModels("ready"), () => setModels("failed"));
   }, []);
   useEffect(load, [load]);
@@ -161,6 +162,10 @@ export default function Game() {
     setHurt((h) => h + 1);
   }, []);
 
+  const levelUp = useCallback((level: number) => {
+    setHud((h) => ({ ...h, level, reserve: h.reserve + LEVEL.ammo }));
+  }, []);
+
   function moveLook(e: React.PointerEvent) {
     const from = drag.current;
     if (!from || from.id !== e.pointerId || look.orientation) return;
@@ -179,7 +184,7 @@ export default function Game() {
       <video ref={video} playsInline muted className="absolute inset-0 h-full w-full object-cover" />
       {playing && (
         <Canvas key={`run-${run}`} className="!absolute inset-0" camera={{ fov: 65, near: 0.03, position: [0, 0, 0] }} gl={{ alpha: true }} dpr={[1, 1.5]} frameloop={phase === "play" ? "always" : "demand"}>
-          <World ref={world} active={phase === "play"} night={!cameraOn} reloading={reloading} empty={hud.ammo === 0} onDamage={damage} onThreat={setThreat} />
+          <World ref={world} active={phase === "play"} night={!cameraOn} reloading={reloading} empty={hud.ammo === 0} onDamage={damage} onThreat={setThreat} onLevel={levelUp} />
         </Canvas>
       )}
       {!playing && models === "ready" && (
@@ -192,6 +197,7 @@ export default function Game() {
       <div className="safe-area pointer-events-none absolute inset-0">
         {phase === "play" ? (
           <Hud {...hud} reloading={reloading} threat={threat} marker={marker} reward={reward} notice={notice}
+            runners={levelRules(hud.level).runnerChance > 0}
             onFire={fire} onReload={reload} onPause={() => setPhase("paused")} />
         ) : (
           <Menu {...hud} phase={phase} models={models} starting={starting} best={best} newBest={newBest} muted={quiet}

@@ -39,28 +39,45 @@ export function flashBurst() {
   });
 }
 
+/** An uneven puddle, so blood on the ground does not look like a perfect circle. */
+export function puddle() {
+  return canvasTexture(128, (c) => {
+    c.translate(64, 64);
+    c.filter = "blur(2px)";
+    c.fillStyle = "#fff";
+    c.beginPath();
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2;
+      const r = 42 + Math.sin(a * 3 + 1) * 7 + Math.sin(a * 5) * 5 + Math.sin(a * 11 + 2) * 2.5;
+      c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    c.fill();
+  });
+}
+
 const COUNT = 180;
 
-/** A fixed pool of blood droplets, reused so firing never creates new objects. */
-export class Blood {
+/** A fixed pool of droplets or dirt, reused so the game never creates new objects while playing. */
+export class Spray {
   readonly points: THREE.Points;
   private at = new Float32Array(COUNT * 3).fill(-99);
   private speed = new Float32Array(COUNT * 3);
   private next = 0;
 
-  constructor(private floor: number) {
+  constructor(private floor: number, color: string, size: number) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(this.at, 3));
-    const material = new THREE.PointsMaterial({ color: "#7a0f0b", size: 0.07, map: softDot(), alphaTest: 0.35, transparent: true });
+    const material = new THREE.PointsMaterial({ color, size, map: softDot(), alphaTest: 0.35, transparent: true });
     this.points = new THREE.Points(geometry, material);
     this.points.frustumCulled = false;
   }
 
-  burst(from: THREE.Vector3, amount: number, force: number) {
+  burst(from: THREE.Vector3, amount: number, force: number, spread = 0) {
     for (let n = 0; n < amount; n++) {
       const i = this.next * 3;
       this.next = (this.next + 1) % COUNT;
-      this.at.set([from.x, from.y, from.z], i);
+      const x = (Math.random() - 0.5) * spread, z = (Math.random() - 0.5) * spread;
+      this.at.set([from.x + x, from.y, from.z + z], i);
       this.speed.set([(Math.random() - 0.5) * force, (Math.random() * 0.8 + 0.1) * force, (Math.random() - 0.5) * force], i);
     }
   }

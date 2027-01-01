@@ -8,6 +8,7 @@ type Props = {
   score: number;
   kills: number;
   headshots: number;
+  level: number;
   best: number;
   newBest: boolean;
   muted: boolean;
@@ -31,6 +32,7 @@ export function Menu(p: Props) {
         {p.phase === "menu" && (
           <p>They come from every side. Turn around to find them, and aim for the head.</p>
         )}
+        {p.phase === "over" && <p>You made it to level {p.level}.</p>}
         {p.phase === "over" && (
           <dl className="results">
             <div><dt>Score</dt><dd>{p.score}</dd></div>

@@ -28,6 +28,8 @@
   --night: #2f4b4c;
   --night-ground: #474b43;
   --blood: #8c140e;
+  --blood-pool: #3d0805;
+  --dirt: #4a3b2b;
   --hud-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 12px rgb(0 0 0 / 0.55);
 }
 
@@ -144,6 +146,14 @@
     left: calc(50% + 2rem);
     animation: reward 900ms ease-out forwards;
   }
+  .level-up {
+    @apply absolute inset-x-0 text-center text-xl;
+    /* On a sideways phone this keeps it above the crosshair and the score pop-up. */
+    top: min(22%, 4rem);
+    opacity: 0;
+    animation: level-up 3200ms ease-out;
+  }
+  .level-up-title { @apply text-5xl leading-none font-extrabold; }
   .threat { @apply absolute top-1/2 mt-10 flex items-center text-2xl font-bold; color: var(--destructive); }
   .threat svg { @apply size-9; }
   .hurt-flash {
@@ -158,8 +168,10 @@
 }
 
 @keyframes fade-out { to { opacity: 0; } }
+@keyframes level-up { 0% { opacity: 0; transform: scale(1.12); } 10%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @keyframes reward { 20% { opacity: 1; } to { opacity: 0; transform: translateY(-1.5rem); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .reward { animation-name: fade-out; }
+  .reward, .level-up { animation-name: fade-out; }
+  .level-up { opacity: 1; animation-fill-mode: forwards; }
 }
