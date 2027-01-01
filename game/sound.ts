@@ -78,6 +78,7 @@ export function unlockSound() {
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
     void ctx.resume().catch(() => {});
+    wind();
     void prepareVoices().catch(() => {});
   } catch {
     ctx = null;
@@ -91,6 +92,25 @@ export function pauseSound() {
 export function setMuted(value: boolean) {
   muted = value;
   if (ctx) out.gain.setTargetAtTime(value ? 0 : 0.9, ctx.currentTime, 0.02);
+}
+
+let blowing = false;
+
+/** A quiet wind that slowly rises and falls for as long as the game is open. */
+function wind() {
+  if (!ctx || blowing) return;
+  blowing = true;
+  for (const [pitch, volume, rate] of [[320, 0.1, 0.07], [900, 0.025, 0.113]]) {
+    const source = new AudioBufferSourceNode(ctx, { buffer: noise, loop: true });
+    const filter = new BiquadFilterNode(ctx, { type: "bandpass", frequency: pitch, Q: 0.7 });
+    const gain = new GainNode(ctx, { gain: volume });
+    const swell = new OscillatorNode(ctx, { frequency: rate });
+    swell.connect(new GainNode(ctx, { gain: volume * 0.7 })).connect(gain.gain);
+    swell.connect(new GainNode(ctx, { gain: pitch * 0.35 })).connect(filter.frequency);
+    source.connect(filter).connect(gain).connect(out);
+    source.start(0, rate * 10);
+    swell.start();
+  }
 }
 
 type Shape = { at?: number; length: number; volume: number; attack?: number; into?: AudioNode };
@@ -220,6 +240,30 @@ export const sound = {
     hiss({ length: 0.09, volume: 1 }, "highpass", 1400, 500);
     hiss({ length: 0.45, volume: 0.6 }, "lowpass", 2600, 160);
     tone({ length: 0.16, volume: 0.9 }, "triangle", 190, 42);
+    hiss({ length: 0.3, volume: 0.9, into: echo }, "lowpass", 1800, 200);
+    hiss({ at: 0.22, length: 0.9, volume: 0.12, attack: 0.05 }, "lowpass", 700, 90);
+  },
+  /** An empty bullet case landing. */
+  casing() {
+    if (ctx) for (const [at, pitch] of [[0, 4200], [0.09, 5100]]) tone({ at, length: 0.07, volume: 0.05 }, "triangle", pitch, pitch * 0.92);
+  },
+  /** A bullet hitting a tree. */
+  bark(x: number, z: number) {
+    if (!ctx) return;
+    const into = spot(x, z, 0.3);
+    hiss({ length: 0.08, volume: 1, into }, "bandpass", 1500, 500, 1.5);
+    tone({ length: 0.09, volume: 0.9, into }, "triangle", 320, 120);
+  },
+  /** The warning before something bursts out: leaves moving, then a twig snapping. */
+  rustle(x: number, z: number, seconds: number) {
+    if (!ctx) return;
+    const into = spot(x * 0.5, z * 0.5, seconds + 0.5);
+    for (let at = 0; at < seconds; at += 0.09 + Math.random() * 0.12) {
+      hiss({ at, length: 0.1 + Math.random() * 0.12, volume: 0.3 + Math.random() * 0.45, attack: 0.02, into }, "bandpass", 3200 + Math.random() * 2600, 2200, 0.8);
+    }
+    const snap = seconds * 0.55;
+    hiss({ at: snap, length: 0.035, volume: 1, into }, "bandpass", 2300, 1100, 2.5);
+    tone({ at: snap, length: 0.03, volume: 0.6, into }, "square", 900, 300);
   },
   empty() {
     if (ctx) click(0, 2600, 0.3);
@@ -246,6 +290,7 @@ export const sound = {
     const volume = running ? 0.75 : 0.4;
     hiss({ length: 0.09, volume, into }, "lowpass", 420, 110);
     tone({ length: 0.07, volume: volume * 0.7, into }, "sine", 95, 48);
+    hiss({ length: 0.11, volume: running ? 0.4 : 0.18, attack: 0.015, into }, "highpass", 3400, 2400);
     if (dragging) hiss({ at: 0.06, length: 0.3, volume: 0.16, attack: 0.1, into }, "bandpass", 1300, 800, 1.2);
   },
   thud(x: number, z: number) {

@@ -98,3 +98,165 @@ export class Spray {
     this.points.geometry.dispose();
   }
 }
+
+type Puff = {
+  color: THREE.ColorRepresentation; amount: number; size: number; life: number; alpha: number;
+  /** How many times bigger it gets before fading. */
+  grow?: number; rise?: number; spread?: number; drift?: number;
+};
+const PUFFS = 110;
+
+/** Soft clouds: gun smoke, blood mist, kicked-up dust and fog drifting between the trees. */
+export class Smoke {
+  readonly points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private at = new Float32Array(PUFFS * 3);
+  private tint = new Float32Array(PUFFS * 3);
+  /** Current size and see-through amount, as the graphics chip reads them. */
+  private show = new Float32Array(PUFFS * 2);
+  private list = Array.from({ length: PUFFS }, () => ({ age: 1, life: 1, size: 0, grow: 1, alpha: 0, vx: 0, vy: 0, vz: 0 }));
+  private next = 0;
+  private color = new THREE.Color();
+
+  constructor() {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(this.at, 3));
+    geometry.setAttribute("tint", new THREE.BufferAttribute(this.tint, 3));
+    geometry.setAttribute("show", new THREE.BufferAttribute(this.show, 2));
+    const material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { zoom: { value: 800 } },
+      vertexShader: `
+        attribute vec3 tint; attribute vec2 show; uniform float zoom; varying vec3 vTint; varying float vShow;
+        void main() {
+          vec4 p = modelViewMatrix * vec4(position, 1.0);
+          vTint = tint; vShow = show.y * smoothstep(0.1, 0.9, -p.z);
+          gl_PointSize = show.y > 0.0 ? min(500.0, show.x * zoom / max(0.2, -p.z)) : 0.0;
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: `
+        varying vec3 vTint; varying float vShow;
+        void main() {
+          vec2 p = gl_PointCoord * 2.0 - 1.0;
+          float wisp = 0.8 + 0.2 * sin(p.x * 5.0 + vTint.r * 40.0) * sin(p.y * 4.0 + 1.0);
+          float soft = pow(max(0.0, 1.0 - dot(p, p)), 1.6) * wisp;
+          gl_FragColor = vec4(vTint, soft * vShow);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.points = new THREE.Points(geometry, material);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 5;
+  }
+
+  puff(from: THREE.Vector3, p: Puff) {
+    this.color.set(p.color);
+    for (let n = 0; n < p.amount; n++) {
+      const i = this.next, spread = p.spread ?? 0, drift = p.drift ?? 0.3;
+      this.next = (i + 1) % PUFFS;
+      const off = () => (Math.random() - 0.5) * spread;
+      this.at.set([from.x + off(), from.y + off() * 0.4, from.z + off()], i * 3);
+      const shade = 0.85 + Math.random() * 0.3;
+      this.tint.set([this.color.r * shade, this.color.g * shade, this.color.b * shade], i * 3);
+      Object.assign(this.list[i], {
+        age: 0, life: p.life * (0.7 + Math.random() * 0.6), size: p.size * (0.7 + Math.random() * 0.6), grow: p.grow ?? 2, alpha: p.alpha,
+        vx: (Math.random() - 0.5) * drift, vy: (p.rise ?? 0.2) * (0.5 + Math.random()), vz: (Math.random() - 0.5) * drift,
+      });
+    }
+  }
+
+  update(seconds: number, zoom: number) {
+    this.points.material.uniforms.zoom.value = zoom;
+    this.list.forEach((p, i) => {
+      if (p.age >= p.life) { this.show[i * 2 + 1] = 0; return; }
+      p.age += seconds;
+      const t = Math.min(1, p.age / p.life);
+      this.at[i * 3] += p.vx * seconds; this.at[i * 3 + 1] += p.vy * seconds; this.at[i * 3 + 2] += p.vz * seconds;
+      this.show[i * 2] = p.size * (1 + (p.grow - 1) * Math.sqrt(t));
+      this.show[i * 2 + 1] = p.alpha * Math.min(1, t * 8) * (1 - t) ** 1.3;
+    });
+    const { position, tint, show } = this.points.geometry.attributes;
+    position.needsUpdate = tint.needsUpdate = show.needsUpdate = true;
+  }
+
+  dispose() {
+    this.points.geometry.dispose();
+    this.points.material.dispose();
+  }
+}
+
+type Flight = { gravity: number; drag: number; flutter: number; bounce: number; stays: number };
+
+/** Small solid things that fly, tumble and land: leaves and empty bullet cases. */
+export class Litter {
+  readonly mesh: THREE.InstancedMesh;
+  private list: { at: THREE.Vector3; speed: THREE.Vector3; turn: THREE.Euler; spin: number; left: number; size: number }[];
+  private next = 0;
+  private place = new THREE.Object3D();
+
+  constructor(shape: THREE.BufferGeometry, material: THREE.Material, private count: number, private floor: number, private how: Flight, colours: string[] = []) {
+    this.mesh = new THREE.InstancedMesh(shape, material, count);
+    this.mesh.frustumCulled = false;
+    this.list = Array.from({ length: count }, () => ({ at: new THREE.Vector3(0, -99, 0), speed: new THREE.Vector3(), turn: new THREE.Euler(), spin: 0, left: 0, size: 1 }));
+    const c = new THREE.Color();
+    for (let i = 0; i < count; i++) this.mesh.setColorAt(i, c.set(colours[i % colours.length] ?? "#ffffff"));
+  }
+
+  toss(from: THREE.Vector3, amount: number, force: number, spread = 0, push?: THREE.Vector3) {
+    for (let n = 0; n < amount; n++) {
+      const p = this.list[this.next];
+      this.next = (this.next + 1) % this.count;
+      const r = () => Math.random() - 0.5;
+      p.at.set(from.x + r() * spread, from.y + Math.random() * spread * 0.5, from.z + r() * spread);
+      p.speed.set(r() * force, (0.3 + Math.random() * 0.7) * force, r() * force);
+      if (push) p.speed.add(push);
+      p.turn.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      p.spin = 3 + Math.random() * 9;
+      p.left = this.how.stays * (0.6 + Math.random() * 0.8);
+      p.size = 0.7 + Math.random() * 0.7;
+    }
+  }
+
+  update(seconds: number) {
+    const { gravity, drag, flutter, bounce } = this.how;
+    this.list.forEach((p, i) => {
+      if (p.left <= 0) { this.place.position.set(0, -99, 0); this.place.scale.setScalar(0); }
+      else {
+        const landed = p.at.y <= this.floor + 0.012;
+        if (landed && p.speed.y < 0) {
+          p.at.y = this.floor + 0.012;
+          p.speed.set(p.speed.x * 0.4, p.speed.y < -0.6 ? -p.speed.y * bounce : 0, p.speed.z * 0.4);
+          if (p.speed.y === 0) { p.turn.x = -Math.PI / 2; p.turn.y = 0; p.spin = 0; }
+        }
+        if (!landed || p.speed.y > 0) {
+          p.speed.y -= gravity * seconds;
+          p.speed.multiplyScalar(Math.max(0, 1 - drag * seconds));
+          p.speed.x += Math.sin(p.turn.z + p.left * 4) * flutter * seconds;
+          p.at.addScaledVector(p.speed, seconds);
+          p.turn.x += p.spin * seconds; p.turn.z += p.spin * 0.6 * seconds;
+        } else p.left -= seconds;
+        this.place.position.copy(p.at);
+        this.place.rotation.copy(p.turn);
+        this.place.scale.setScalar(p.size * Math.min(1, p.left * 2));
+      }
+      this.place.updateMatrix();
+      this.mesh.setMatrixAt(i, this.place.matrix);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.dispose();
+  }
+}
+
+/** A flat leaf with a pointed tip, about 7 cm long. */
+export function leafShape() {
+  const s = new THREE.Shape();
+  s.moveTo(0, -0.035);
+  s.quadraticCurveTo(0.028, -0.012, 0.016, 0.014);
+  s.lineTo(0, 0.04);
+  s.lineTo(-0.016, 0.014);
+  s.quadraticCurveTo(-0.028, -0.012, 0, -0.035);
+  return new THREE.ShapeGeometry(s, 3);
+}
