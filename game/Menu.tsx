@@ -1,0 +1,75 @@
+import { Volume2, VolumeX } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+type Props = {
+  phase: "menu" | "paused" | "over";
+  models: "loading" | "ready" | "failed";
+  starting: boolean;
+  score: number;
+  kills: number;
+  headshots: number;
+  best: number;
+  newBest: boolean;
+  muted: boolean;
+  onStart: (camera: boolean) => void;
+  onResume: () => void;
+  onQuit: () => void;
+  onRetry: () => void;
+  onMute: () => void;
+};
+
+const big = "h-13 w-full text-xl";
+
+export function Menu(p: Props) {
+  const title = { menu: "Deadzone AR", paused: "Paused", over: "You were overrun" }[p.phase];
+  const busy = p.models === "loading" || p.starting;
+  return (
+    <div className="menu" data-phase={p.phase}>
+      <div className="menu-panel">
+        <h1>{title}</h1>
+
+        {p.phase === "menu" && (
+          <p>They come from every side. Turn around to find them, and aim for the head.</p>
+        )}
+        {p.phase === "over" && (
+          <dl className="results">
+            <div><dt>Score</dt><dd>{p.score}</dd></div>
+            <div><dt>Kills</dt><dd>{p.kills}</dd></div>
+            <div><dt>Headshots</dt><dd>{p.headshots}</dd></div>
+            <div><dt>{p.newBest ? "New best" : "Best"}</dt><dd>{p.best}</dd></div>
+          </dl>
+        )}
+        {p.phase === "paused" && <p>Score {p.score}. The zombies will wait.</p>}
+
+        {p.models === "failed" ? (
+          <div className="grid gap-3">
+            <p role="alert">The game could not finish loading. Check your connection, then try again.</p>
+            <Button className={big} onClick={p.onRetry}>Try again</Button>
+          </div>
+        ) : p.phase === "paused" ? (
+          <div className="grid gap-3">
+            <Button className={big} onClick={p.onResume}>Resume</Button>
+            <Button variant="secondary" className={big} onClick={p.onQuit}>Quit to menu</Button>
+          </div>
+        ) : (
+          <div className="grid gap-3">
+            <Button className={big} disabled={busy} onClick={() => p.onStart(true)}>
+              {p.models === "loading" ? "Loading" : p.starting ? "Starting" : p.phase === "over" ? "Play again" : "Play with camera"}
+            </Button>
+            <Button variant="secondary" className={big} disabled={busy} onClick={() => p.onStart(false)}>Play without camera</Button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-base text-muted-foreground">
+            {p.phase === "menu" && p.best > 0 ? `Best score ${p.best}. ` : ""}
+            {p.phase !== "paused" && "Clear some space around you first."}
+          </p>
+          <Button variant="ghost" className="h-12 px-3 text-base" aria-pressed={!p.muted} onClick={p.onMute}>
+            {p.muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}{p.muted ? "Sound off" : "Sound on"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

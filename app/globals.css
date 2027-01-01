@@ -1,2 +1,164 @@
 @import "tailwindcss";
-html,body{margin:0;height:100%;overflow:hidden;background:#050806;color:#e8efe4;touch-action:none;user-select:none;-webkit-user-select:none;font-family:"Arial Narrow",system-ui,sans-serif}
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Every colour in the game's screens is set here. Change one and it updates everywhere. */
+:root {
+  --background: #0b1314;
+  --foreground: #ece6d6;
+  --primary: #b0261c;
+  --primary-foreground: #fff6ea;
+  --secondary: #1f2d2e;
+  --secondary-foreground: #ece6d6;
+  --muted: #243334;
+  --muted-foreground: #b4bbb0;
+  --accent: #2b3d3e;
+  --accent-foreground: #ece6d6;
+  --card: #132021;
+  --card-foreground: #ece6d6;
+  --popover: #132021;
+  --popover-foreground: #ece6d6;
+  --destructive: #ff6b57;
+  --border: #3c4f50;
+  --input: #3c4f50;
+  --ring: #e9a15b;
+  --radius: 0.3rem;
+
+  /* The world drawn behind the game when the camera is off. */
+  --night: #2f4b4c;
+  --night-ground: #474b43;
+  --blood: #8c140e;
+  --hud-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 12px rgb(0 0 0 / 0.55);
+}
+
+@theme inline {
+  --font-sans: var(--font-barlow), "Arial Narrow", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html, body {
+    @apply bg-background font-sans text-foreground;
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer components {
+  .safe-area {
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  /* Menus */
+  .menu {
+    @apply pointer-events-auto absolute inset-0 flex items-end overflow-y-auto;
+    touch-action: pan-y;
+    background: linear-gradient(to top, var(--background) 22%, transparent 78%);
+    padding: inherit;
+  }
+  .menu[data-phase="paused"] { background: color-mix(in srgb, var(--background) 72%, transparent); }
+  .menu-panel {
+    @apply mx-auto grid w-full max-w-md gap-4 text-lg leading-snug;
+  }
+  .menu-panel h1 {
+    font-size: clamp(3.25rem, 17vw, 5rem);
+    font-weight: 800;
+    line-height: 0.88;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .results { @apply grid grid-cols-4 gap-3; }
+  .results dt { @apply text-base text-muted-foreground; }
+  .results dd { @apply text-3xl font-bold tabular-nums; }
+
+  @media (orientation: landscape) {
+    .menu {
+      align-items: safe center;
+      background: linear-gradient(to right, var(--background) 12%, transparent 70%);
+    }
+    .menu-panel { margin-inline: 0; max-width: 23rem; gap: 0.8rem; }
+    .menu[data-phase="paused"] .menu-panel { margin-inline: auto; }
+    .menu-panel h1 { font-size: clamp(2.75rem, 13vh, 5rem); }
+  }
+
+  /* In-game display */
+  .hud { @apply text-lg leading-tight font-medium; text-shadow: var(--hud-shadow); }
+  .hud button { text-shadow: none; }
+  .hud-number { @apply leading-none font-bold tabular-nums; }
+  .hud-number[data-low="true"] { color: var(--destructive); }
+  .health-track { @apply mt-1 h-2.5 overflow-hidden rounded-sm; background: color-mix(in srgb, var(--background) 75%, transparent); }
+  .health-fill { @apply h-full; background: var(--foreground); transition: width 200ms ease-out; }
+  .health-fill[data-low="true"] { background: var(--destructive); }
+  .notice { @apply rounded-md px-3 py-2 text-base; background: color-mix(in srgb, var(--background) 82%, transparent); }
+
+  .crosshair { @apply pointer-events-none absolute top-1/2 left-1/2; }
+  .crosshair i {
+    position: absolute;
+    width: 2px;
+    height: 10px;
+    margin: -5px -1px;
+    background: var(--foreground);
+    box-shadow: 0 0 2px #000;
+    transform: rotate(calc(var(--turn) * 1deg)) translateY(-13px);
+  }
+  .crosshair i:nth-child(1) { --turn: 0; }
+  .crosshair i:nth-child(2) { --turn: 90; }
+  .crosshair i:nth-child(3) { --turn: 180; }
+  .crosshair i:nth-child(4) { --turn: 270; }
+  .crosshair[data-state="hit"], .crosshair[data-state="head"] { rotate: 45deg; }
+  .crosshair[data-state="head"] i { background: var(--destructive); height: 14px; }
+
+  .reward {
+    @apply absolute inset-x-0 text-center text-2xl font-bold;
+    top: calc(50% - 5rem);
+    animation: reward 900ms ease-out forwards;
+  }
+  .threat { @apply absolute top-1/2 mt-10 flex items-center text-2xl font-bold; color: var(--destructive); }
+  .threat svg { @apply size-9; }
+  .hurt-flash {
+    @apply pointer-events-none absolute inset-0;
+    background: radial-gradient(ellipse at center, transparent 25%, var(--blood) 115%);
+    animation: fade-out 450ms ease-out forwards;
+  }
+  .low-health {
+    @apply pointer-events-none absolute inset-0;
+    background: radial-gradient(ellipse at center, transparent 50%, color-mix(in srgb, var(--blood) 75%, transparent) 130%);
+  }
+}
+
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes reward { 20% { opacity: 1; } to { opacity: 0; transform: translateY(-1.5rem); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .reward { animation-name: fade-out; }
+}
