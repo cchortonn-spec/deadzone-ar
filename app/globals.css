@@ -139,8 +139,9 @@
   .crosshair[data-state="head"] i { background: var(--destructive); height: 14px; }
 
   .reward {
-    @apply absolute inset-x-0 text-center text-2xl font-bold;
-    top: calc(50% - 5rem);
+    @apply absolute text-2xl font-bold whitespace-nowrap;
+    top: calc(50% - 2.25rem);
+    left: calc(50% + 2rem);
     animation: reward 900ms ease-out forwards;
   }
   .threat { @apply absolute top-1/2 mt-10 flex items-center text-2xl font-bold; color: var(--destructive); }

@@ -178,7 +178,7 @@ export default function Game() {
       onPointerCancel={() => { drag.current = null; }}>
       <video ref={video} playsInline muted className="absolute inset-0 h-full w-full object-cover" />
       {playing && (
-        <Canvas key={run} className="!absolute inset-0" camera={{ fov: 65, near: 0.03, position: [0, 0, 0] }} gl={{ alpha: true }} dpr={[1, 1.5]} frameloop={phase === "play" ? "always" : "demand"}>
+        <Canvas key={`run-${run}`} className="!absolute inset-0" camera={{ fov: 65, near: 0.03, position: [0, 0, 0] }} gl={{ alpha: true }} dpr={[1, 1.5]} frameloop={phase === "play" ? "always" : "demand"}>
           <World ref={world} active={phase === "play"} night={!cameraOn} reloading={reloading} empty={hud.ammo === 0} onDamage={damage} onThreat={setThreat} />
         </Canvas>
       )}
@@ -187,7 +187,7 @@ export default function Game() {
           <MenuScene />
         </Canvas>
       )}
-      {phase === "play" && hurt > 0 && <div key={hurt} className="hurt-flash" />}
+      {phase === "play" && hurt > 0 && <div key={`hurt-${hurt}`} className="hurt-flash" />}
       {low && <div className="low-health" />}
       <div className="safe-area pointer-events-none absolute inset-0">
         {phase === "play" ? (
