@@ -11,6 +11,8 @@ type Props = {
   level: number;
   /** How many real trees the camera has found, or null when it is off. */
   trees: number | null;
+  /** Metres walked so far. */
+  walked: number;
   reloading: boolean;
   threat: string;
   marker: "" | "hit" | "head";
@@ -30,6 +32,7 @@ export function Hud(p: Props) {
           <div className="flex items-baseline justify-between"><span>Health</span><span className="hud-number text-2xl">{p.health}</span></div>
           <div className="health-track"><div className="health-fill" data-low={p.health <= 30} style={{ width: `${p.health}%` }} /></div>
           {p.trees !== null && <div className="mt-1 text-base">{p.trees > 0 ? `${p.trees} ${p.trees === 1 ? "tree" : "trees"} found` : "No trees yet"}</div>}
+          {p.trees !== null && p.walked > 0 && <div className="text-base">{p.walked} m walked</div>}
         </div>
         <div className="text-center">
           <div className="hud-number text-4xl">{p.score}</div>

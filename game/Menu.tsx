@@ -9,6 +9,8 @@ type Props = {
   kills: number;
   headshots: number;
   level: number;
+  /** Metres walked, or 0 if they stood still. */
+  walked: number;
   shots: number;
   hits: number;
   /** Fastest kill in seconds, or 0 if none were quick enough. */
@@ -34,9 +36,9 @@ export function Menu(p: Props) {
         <h1>{title}</h1>
 
         {p.phase === "menu" && (
-          <p>They hide behind trees and run straight at you. Listen for rustling, turn fast and aim for the head.</p>
+          <p>Walk through the trees. They hide behind them and run straight at you. Listen for rustling and aim for the head.</p>
         )}
-        {p.phase === "over" && <p>You made it to level {p.level}.</p>}
+        {p.phase === "over" && <p>You made it to level {p.level}{p.walked > 0 && ` and walked ${p.walked} metres`}.</p>}
         {p.phase === "over" && (
           <dl className="results">
             <div><dt>Score</dt><dd>{p.score}</dd></div>
@@ -71,7 +73,7 @@ export function Menu(p: Props) {
         <div className="flex items-center justify-between gap-4">
           <p className="text-base text-muted-foreground">
             {p.phase === "menu" && p.best > 0 ? `Best score ${p.best}. ` : ""}
-            {p.phase !== "paused" && "Stand somewhere clear and stay there. Turn, don't walk."}
+            {p.phase !== "paused" && "Walk, don't run. Look up often, and keep away from roads, water and steep drops."}
           </p>
           <Button variant="ghost" className="h-12 px-3 text-base" aria-pressed={!p.muted} onClick={p.onMute}>
             {p.muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}{p.muted ? "Sound off" : "Sound on"}

@@ -4,7 +4,7 @@ import { LEVEL, PISTOL } from "./config";
 import { Claws, Hud } from "./Hud";
 import { Menu } from "./Menu";
 import { loadModels } from "./models";
-import { look, requestMotion } from "./sensors";
+import { feelStep, look, requestMotion, resetWalk, walk } from "./sensors";
 import { fetchVoices, pauseSound, setMuted, sound, unlockSound } from "./sound";
 import { MenuScene, World, type WorldHandle } from "./World";
 
@@ -29,6 +29,7 @@ export default function Game() {
   const [reward, setReward] = useState<{ id: number; text: string } | null>(null);
   const [hurt, setHurt] = useState(0);
   const [trees, setTrees] = useState(0);
+  const [walked, setWalked] = useState(0);
   const [threat, setThreat] = useState("");
   const [notice, setNotice] = useState("");
   const [best, setBest] = useState(() => Number(store.get("deadzone-best")) || 0);
@@ -74,12 +75,13 @@ export default function Game() {
     setStarting(true);
     look.orientation = null;
     look.yaw = look.pitch = 0;
+    resetWalk();
     const motion = await requestMotion().catch(() => false);
     const messages = [];
     if (useCamera && !(await startCamera())) messages.push("Camera unavailable, so you are playing without it. To see your surroundings, allow camera access in your browser.");
     if (!motion) messages.push("Motion access is off. Drag the screen to look around.");
     setNotice(messages.join(" "));
-    setHud(fresh); setReloading(false); setThreat(""); setReward(null); setMarker(""); setHurt(0); setTrees(0);
+    setHud(fresh); setReloading(false); setThreat(""); setReward(null); setMarker(""); setHurt(0); setTrees(0); setWalked(0);
     setRun((r) => r + 1); setStarting(false); setPhase("play");
   }
 
@@ -89,6 +91,8 @@ export default function Game() {
     // Phones can switch the camera off while the browser is in the background.
     if (cameraOn && track?.readyState !== "live") await startCamera();
     else if (cameraOn) await video.current?.play().catch(() => {});
+    // Steps taken while paused do not count.
+    walk.owed = 0;
     setPhase("play");
   }
 
@@ -96,8 +100,9 @@ export default function Game() {
     const orient = (e: DeviceOrientationEvent) => { if (e.alpha !== null) look.orientation = e; };
     const hide = () => { if (document.hidden) setPhase((p) => (p === "play" ? "paused" : p)); };
     window.addEventListener("deviceorientation", orient);
+    window.addEventListener("devicemotion", feelStep);
     document.addEventListener("visibilitychange", hide);
-    return () => { window.removeEventListener("deviceorientation", orient); document.removeEventListener("visibilitychange", hide); stopCamera(); };
+    return () => { window.removeEventListener("deviceorientation", orient); window.removeEventListener("devicemotion", feelStep); document.removeEventListener("visibilitychange", hide); stopCamera(); };
   }, [stopCamera]);
 
   useEffect(() => { if (phase === "paused") pauseSound(); }, [phase]);
@@ -199,7 +204,7 @@ export default function Game() {
         <video ref={video} playsInline muted className="camera-picture" />
         {playing && (
           <Canvas key={`run-${run}`} className="!absolute inset-0" camera={{ fov: 65, near: 0.03, position: [0, 0, 0] }} gl={{ alpha: true }} dpr={[1, 1.5]} frameloop={phase === "play" ? "always" : "demand"}>
-            <World ref={world} video={video} active={phase === "play"} night={!cameraOn} reloading={reloading} empty={hud.ammo === 0} onDamage={damage} onThreat={setThreat} onLevel={levelUp} onTrees={setTrees} />
+            <World ref={world} video={video} active={phase === "play"} night={!cameraOn} reloading={reloading} empty={hud.ammo === 0} onDamage={damage} onThreat={setThreat} onLevel={levelUp} onTrees={setTrees} onWalked={setWalked} />
           </Canvas>
         )}
       </div>
@@ -215,10 +220,10 @@ export default function Game() {
       <div className="safe-area pointer-events-none absolute inset-0">
         {phase === "play" ? (
           <Hud {...hud} reloading={reloading} threat={threat} marker={marker} reward={reward} notice={notice}
-            trees={cameraOn ? trees : null}
+            trees={cameraOn ? trees : null} walked={walked}
             onFire={fire} onReload={reload} onPause={() => setPhase("paused")} />
         ) : (
-          <Menu {...hud} phase={phase} models={models} starting={starting} best={best} newBest={newBest} muted={quiet}
+          <Menu {...hud} walked={walked} phase={phase} models={models} starting={starting} best={best} newBest={newBest} muted={quiet}
             onStart={start} onResume={resume} onQuit={() => { stopCamera(); setPhase("menu"); }} onRetry={load}
             onMute={() => { store.set("deadzone-muted", quiet ? "0" : "1"); setQuiet(!quiet); }} />
         )}

@@ -4,6 +4,9 @@ export const DAMAGE = { walker: 15, runner: 20 };
 /** Where zombies appear when there is no tree to hide behind. */
 export const SPAWN = { near: 7, far: 11 };
 
+/** Zombies give up once you have walked this many metres away from them. */
+export const LOST = 20;
+
 /** The game moves up a level this often. Each new level hands you this much ammo and health. */
 export const LEVEL = { seconds: 20, ammo: 30, health: 15 };
 

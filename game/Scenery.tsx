@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FLOOR } from "./config";
 import { loaded } from "./models";
-import type { Cover, Mood } from "./scout";
+import { type Cover, type Mood, MOST } from "./scout";
 
 /** Reads a colour or number from app/globals.css so the 3D scene and the page always match. */
 export const cssValue = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -29,7 +29,7 @@ function plantTrees() {
 const TREES = plantTrees();
 export const drawnCovers = (): Cover[] => TREES.filter((t) => Math.hypot(t.x, t.z) < 12.5).map((t) => {
   const dist = Math.hypot(t.x, t.z);
-  return { yaw: Math.atan2(t.x, -t.z), width: (t.radius * 2.1) / dist, dist, lean: 0, sure: 1, rest: 0 };
+  return { x: t.x, z: t.z, yaw: Math.atan2(t.x, -t.z), width: (t.radius * 2.1) / dist, dist, lean: 0, sure: 1, rest: 0 };
 });
 
 /** A trunk one metre across at chest height, with flared roots, a slight bend and bare branches. */
@@ -112,8 +112,10 @@ export function Surroundings({ night, mood }: { night: boolean; mood?: Mood }) {
   const colour = useMemo(() => cssValue("--night"), []);
   const dim = useMemo(() => Number(cssValue("--camera-brightness")) || 1, []);
   const scene = useThree((s) => s.scene);
-  const sky = useRef<THREE.HemisphereLight>(null), sun = useRef<THREE.DirectionalLight>(null);
+  const camera = useThree((s) => s.camera);
+  const sky = useRef<THREE.HemisphereLight>(null), sun = useRef<THREE.DirectionalLight>(null), ground = useRef<THREE.Mesh>(null);
   useFrame(() => {
+    ground.current?.position.set(camera.position.x, FLOOR, camera.position.z);
     if (night || !mood || !sky.current || !sun.current) return;
     const even = (c: THREE.Color, into: THREE.Color) => into.copy(c).multiplyScalar(0.75 / Math.max(0.03, c.r, c.g, c.b)).lerp(WHITE, 0.35);
     const power = THREE.MathUtils.clamp(0.25 + mood.light * 1.7, 0.48, 1.4) * dim;
@@ -134,7 +136,7 @@ export function Surroundings({ night, mood }: { night: boolean; mood?: Mood }) {
       {/* With a camera picture this floor is invisible, but still hides zombies that are below ground.
           It is a plane, not a disc: a vertex directly under the player breaks the perspective maths. */}
       {!night && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, FLOOR, 0]} renderOrder={-1}>
+        <mesh ref={ground} rotation={[-Math.PI / 2, 0, 0]} position={[0, FLOOR, 0]} renderOrder={-1}>
           <planeGeometry args={[80, 80]} /><meshBasicMaterial colorWrite={false} />
         </mesh>
       )}
@@ -145,7 +147,7 @@ const WHITE = new THREE.Color("#ffffff");
 
 /** Invisible shapes standing where the real trees are, so zombies pass behind them. */
 export class Hideouts {
-  readonly mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }), 40);
+  readonly mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }), MOST);
   private place = new THREE.Object3D();
 
   constructor() {
@@ -158,7 +160,7 @@ export class Hideouts {
     this.mesh.count = trees.length;
     this.place.rotation.order = "YXZ";
     trees.forEach((t, i) => {
-      this.place.position.set(Math.sin(t.yaw) * t.dist, 0, -Math.cos(t.yaw) * t.dist);
+      this.place.position.set(t.x, 0, t.z);
       this.place.rotation.set(0, -t.yaw, Math.atan(t.lean));
       this.place.scale.set(t.width * t.dist, 12, 1);
       this.place.updateMatrix();

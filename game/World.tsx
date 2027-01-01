@@ -1,12 +1,12 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { DAMAGE, DEATH, FLOOR, LEVEL, levelRules, PISTOL, QUICK, SCORE, SPAWN, ZOMBIE } from "./config";
+import { DAMAGE, DEATH, FLOOR, LEVEL, levelRules, LOST, PISTOL, QUICK, SCORE, SPAWN, ZOMBIE } from "./config";
 import { flashBurst, leafShape, Litter, puddle, Smoke, softDot, Spray } from "./effects";
 import { createPistol } from "./models";
 import { cssValue, drawnCovers, Hideouts, Surroundings, Woods } from "./Scenery";
-import { around, cameraFov, type Cover, Scout } from "./scout";
-import { applyLook } from "./sensors";
+import { around, cameraFov, type Cover, measure, Scout } from "./scout";
+import { applyLook, applyWalk, walk } from "./sensors";
 import { faceEars, sound, speak, type Mood, type Voice } from "./sound";
 import { createZombie, type Fall, footfalls, LANDS, poseFall, poseZombie, strideLength, type ZombieRig } from "./zombie";
 
@@ -48,22 +48,26 @@ type Props = {
   onLevel: (level: number) => void;
   /** How many real trees the camera has found. */
   onTrees: (count: number) => void;
+  /** How many whole metres the player has walked. */
+  onWalked: (metres: number) => void;
 };
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const MISS: Shot = { hit: false, head: false, points: 0, killed: false, quick: null };
+/** Metres from the player. */
+const away = (s: Spot) => Math.hypot(s.x - walk.x, s.z - walk.z);
 const LEAVES = ["--leaf-1", "--leaf-2", "--leaf-3", "--leaf-4"];
 const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-export const World = forwardRef<WorldHandle, Props>(function World({ active, video, night, reloading, empty, onDamage, onThreat, onLevel, onTrees }, ref) {
+export const World = forwardRef<WorldHandle, Props>(function World({ active, video, night, reloading, empty, onDamage, onThreat, onLevel, onTrees, onWalked }, ref) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const size = useThree((s) => s.size);
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const crowd = useRef<THREE.Group>(null);
   const enemies = useRef(new Map<number, Enemy>());
-  const timer = useRef({ next: night ? 1200 : 2600, count: 0, played: 0, level: 1, runnerDue: false, mist: 0, leaf: 0, trees: 0 });
+  const timer = useRef({ next: night ? 1200 : 2600, count: 0, played: 0, level: 1, runnerDue: false, mist: 0, leaf: 0, trees: 0, metres: 0 });
   const trunks = useRef<THREE.Object3D[]>([]);
   const keepTrunks = useCallback((list: THREE.Object3D[]) => { trunks.current = list; }, []);
   const ray = useRef(new THREE.Raycaster());
@@ -155,7 +159,7 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
       if (killed) {
         e.dying = 1;
         // Falling forwards this close would put the body through the camera.
-        const close = Math.hypot(e.x, e.z) < (e.rig.traits.runner ? 3.4 : 2.6);
+        const close = away(e) < (e.rig.traits.runner ? 3.4 : 2.6);
         e.fall = close ? "back" : e.rig.traits.runner ? "twist" : head || Math.random() < 0.4 ? "back" : "front";
       }
       say(e, killed ? "death" : "pain");
@@ -185,6 +189,8 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
     const runner = clock.runnerDue || (alive.filter((e) => e.rig.traits.runner).length < rules.maxRunners && Math.random() < rules.runnerChance);
     clock.runnerDue = false;
 
+    // Backing away is not safe either: from level 2, some come up behind you.
+    if (clock.level > 1 && kit.scout.backing && walk.pace > 0.3 && Math.random() < 0.5) heading += Math.PI;
     // The first one is always somewhere the player can already see.
     const arc = id === 1 ? 0.9 : rules.arc;
     const free = covers().filter((c) => c.rest <= 0 && c.dist < (id === 1 ? 10 : 15) && Math.abs(around(c.yaw - heading)) < arc / 2);
@@ -197,8 +203,8 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
       angle = cover.yaw;
       dist = Math.max(cover.dist + 0.7, 7);
       const side = Math.random() < 0.5 ? 1 : -1, edge = dist * Math.tan(cover.width / 2) + 0.55;
-      const beside = (away: number, across: number) => ({
-        x: Math.sin(angle) * away + Math.cos(angle) * across * side, z: -Math.cos(angle) * away + Math.sin(angle) * across * side,
+      const beside = (out: number, across: number) => ({
+        x: walk.x + Math.sin(angle) * out + Math.cos(angle) * across * side, z: walk.z - Math.cos(angle) * out + Math.sin(angle) * across * side,
       });
       route.push(beside(dist - 0.1, edge));
       // Some cut across in front of you first, which makes them harder to hit.
@@ -216,11 +222,12 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
     crowd.current!.add(rig.root, shadow, pool);
     rig.root.userData = { shadow, pool };
     rig.root.visible = shadow.visible = !cover;
+    const x = walk.x + Math.sin(angle) * dist, z = walk.z - Math.cos(angle) * dist, first = route[0] ?? walk;
     const e: Enemy = {
-      id, rig, x: Math.sin(angle) * dist, z: -Math.cos(angle) * dist, health: ZOMBIE.health, age: 0, dying: 0, fall: "back",
+      id, rig, x, z, health: ZOMBIE.health, age: 0, dying: 0, fall: "back",
       speed: (runner ? rules.runSpeed : rules.walkSpeed) * (0.88 + Math.random() * 0.24), pace: 0, phase: Math.random(),
       reach: 0, attacking: 0, strike: 0, lead: id % 2 ? 1 : -1, flinch: 0, flinchSide: 0, voice: null, jaw: 0, nextVoice: 500,
-      hidden: cover ? rules.warnMs : 0, seen: 0, climbs: !cover, route, routeTime: 0, facing: Math.atan2((route[0]?.x ?? 0) - Math.sin(angle) * dist, (route[0]?.z ?? 0) + Math.cos(angle) * dist),
+      hidden: cover ? rules.warnMs : 0, seen: 0, climbs: !cover, route, routeTime: 0, facing: Math.atan2(first.x - x, first.z - z),
     };
     enemies.current.set(id, e);
     if (cover) sound.rustle(e.x, e.z, rules.warnMs / 1000 + 0.25);
@@ -230,7 +237,8 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
 
   /** Waits behind the tree, shaking the leaves, then bursts out. */
   function wait(e: Enemy, ms: number) {
-    e.hidden -= ms;
+    // Walk right up to its hiding place and it will not wait any longer.
+    e.hidden = away(e) < 4 ? 0 : e.hidden - ms;
     const beside = e.route[0];
     if (Math.random() < ms / 130) kit.leaves.toss(at(lerp(e.x, beside.x, 0.7), FLOOR + 0.3 + Math.random() * 1.2, lerp(e.z, beside.z, 0.7)), 1, 1, 0.5);
     if (e.hidden > 0) return;
@@ -264,6 +272,19 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
     });
   }
 
+  /** Steers a zombie round tree trunks instead of through them. */
+  function dodge(e: Enemy) {
+    for (const c of covers()) {
+      const gap = Math.hypot(e.x - c.x, e.z - c.z), room = Math.min(0.5, (c.width * c.dist) / 2) + 0.35;
+      if (gap > room || gap < 0.001) continue;
+      const push = (room - gap) / gap;
+      e.x += (e.x - c.x) * push; e.z += (e.z - c.z) * push;
+      // Slides sideways too, or a trunk directly in its way would stop it dead.
+      const side = Math.sin(e.facing) * (c.z - e.z) - Math.cos(e.facing) * (c.x - e.x) > 0 ? 1 : -1;
+      e.x += Math.cos(e.facing) * 0.03 * side; e.z -= Math.sin(e.facing) * 0.03 * side;
+    }
+  }
+
   function live(e: Enemy, ms: number, dist: number) {
     const { traits } = e.rig, { runner } = traits, s = ms / 1000;
     const rise = e.climbs ? clamp(e.age / (runner ? 0.9 : 1.8), 0, 1) : 1;
@@ -273,7 +294,7 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
 
     e.routeTime += s;
     if (e.route[0] && (Math.hypot(e.route[0].x - e.x, e.route[0].z - e.z) < 0.45 || e.routeTime > 2.5)) { e.route.shift(); e.routeTime = 0; }
-    const goal = e.route[0] ?? { x: 0, z: 0 };
+    const goal = e.route[0] ?? walk;
     // Weaving side to side, less as it gets close.
     const weave = Math.sin(e.age * (runner ? 1.9 : 0.6) + traits.offset) * (runner ? 0.28 : 0.4) * clamp((dist - 2.5) / 4, 0, 1);
     const turn = around(Math.atan2(goal.x - e.x, goal.z - e.z) + (e.route.length ? 0 : weave) - e.facing);
@@ -281,15 +302,18 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
     e.facing += clamp(turn, -agile, agile);
 
     // Being shot knocks it off its stride, then it builds back up to speed.
-    const target = walking ? e.speed * (1 - (runner ? 0.65 : 0.9) * Math.min(1, e.flinch * 1.6)) : 0;
+    // Shufflers hurry when you walk off, so you cannot simply stroll away from them.
+    const hurry = runner ? e.speed : Math.max(e.speed, Math.min(1.8, e.speed * (1 + clamp((dist - 3) / 5, 0, 1) * Math.min(1, walk.pace))));
+    const target = walking ? hurry * (1 - (runner ? 0.65 : 0.9) * Math.min(1, e.flinch * 1.6)) : 0;
     e.pace = lerp(e.pace, target, Math.min(1, s * (target < e.pace ? 9 : runner ? 5 : 2.6)));
     // A limp makes each bad step cover less ground.
     const lurch = 1 + traits.limp * 0.45 * Math.cos((e.phase - 0.32) * Math.PI * 2) * -traits.limpSide;
     const moved = e.pace * lurch * s;
     e.x += Math.sin(e.facing) * moved;
     e.z += Math.cos(e.facing) * moved;
-    const now = Math.hypot(e.x, e.z);
-    if (now < 1) { e.x /= now; e.z /= now; }
+    if (!e.route.length) dodge(e);
+    const now = Math.max(0.001, away(e));
+    if (now < 1) { e.x = walk.x + (e.x - walk.x) / now; e.z = walk.z + (e.z - walk.z) / now; }
     const before = footfalls(e.phase);
     e.phase += moved / strideLength(e.pace, runner);
     if (footfalls(e.phase) !== before && dist < 12) {
@@ -404,14 +428,17 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
     const fov = night ? lerp(65, 48, smoothstep(camera.aspect, 0.6, 1.6)) : film?.videoWidth ? cameraFov(film, size.width, size.height) : 65;
     if (Math.abs(camera.fov - fov) > 0.1) { camera.fov = fov; camera.updateProjectionMatrix(); }
     if (kit.drawn) for (const c of kit.drawn) c.rest -= ms;
-    else if (film && kit.scout.look(film, camera, heading, ms)) {
-      const { trees } = kit.scout;
+    else {
+      if (film) kit.scout.look(film, camera, heading, ms, walk);
+      measure(kit.scout.covers, walk);
+      const { trees } = kit.scout, metres = Math.floor(walk.metres);
       kit.hideouts.update(trees);
       if (trees.length !== clock.trees) { clock.trees = trees.length; onTrees(trees.length); }
+      if (metres !== clock.metres) { clock.metres = metres; onWalked(metres); }
     }
     const ahead = (spread: number, near: number, far: number, y: number) => {
       const a = heading + (Math.random() - 0.5) * spread, d = near + Math.random() * (far - near);
-      return at(Math.sin(a) * d, y, -Math.cos(a) * d);
+      return at(walk.x + Math.sin(a) * d, y, walk.z - Math.cos(a) * d);
     };
     if ((clock.mist -= ms) <= 0) {
       clock.mist = 420;
@@ -430,7 +457,9 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
     const forward = camera.getWorldDirection(new THREE.Vector3());
     const heading = Math.atan2(forward.x, -forward.z);
 
-    faceEars(forward.x, forward.z);
+    // Without the camera you cannot see where you are going, so steps only count when it is on.
+    if (!night) applyWalk(camera, heading, kit.scout.backing, ms);
+    faceEars(forward.x, forward.z, walk);
     updateSurroundings(ms, heading);
 
     const clock = timer.current;
@@ -444,7 +473,9 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
 
     let soonest = Infinity, side = "";
     for (const e of enemies.current.values()) {
-      const dist = Math.hypot(e.x, e.z);
+      const dist = away(e);
+      // One left far behind gives up, which makes room for another closer to you.
+      if (dist > LOST && !e.dying) { e.voice?.stop(); remove(e); continue; }
       e.age += ms / 1000;
       e.voice?.move(e.x, e.z);
       if (e.hidden > 0) wait(e, ms);
@@ -468,7 +499,7 @@ export const World = forwardRef<WorldHandle, Props>(function World({ active, vid
       const arrives = dist / e.speed + e.hidden / 1000;
       if (arrives < soonest) {
         soonest = arrives;
-        const diff = around(Math.atan2(e.x, -e.z) - heading);
+        const diff = around(Math.atan2(e.x - walk.x, walk.z - e.z) - heading);
         // Only warn when it is outside what the screen can show.
         const edge = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect);
         side = Math.abs(diff) < edge ? "" : diff > 0 ? "right" : "left";

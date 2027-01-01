@@ -156,12 +156,18 @@ const click = (at: number, pitch: number, volume = 0.35) => {
 };
 
 /** Turns your ears with the phone, so a zombie behind you sounds like it is behind you. */
-export function faceEars(x: number, z: number) {
+/** Turns the player's ears to face (x, z), at the spot they have walked to. */
+export function faceEars(x: number, z: number, me: { x: number; z: number }) {
   if (!ctx) return;
   const ears = ctx.listener;
+  ear.x = me.x; ear.z = me.z;
+  if (ears.positionX) { ears.positionX.value = me.x; ears.positionZ.value = me.z; }
+  else ears.setPosition(me.x, 0, me.z);
   if (ears.forwardX) { ears.forwardX.value = x; ears.forwardY.value = 0; ears.forwardZ.value = z; }
   else ears.setOrientation(x, 0, z, 0, 1, 0);
 }
+
+const ear = { x: 0, z: 0 };
 
 /** A spot in the world for a sound to come from. Further away is quieter and more muffled. */
 function place(x: number, z: number) {
@@ -174,7 +180,7 @@ function place(x: number, z: number) {
   const move = (mx: number, mz: number) => {
     panner.positionX.value = mx;
     panner.positionZ.value = mz;
-    air.frequency.value = 1100 + 13000 * Math.exp(-Math.hypot(mx, mz) / 4);
+    air.frequency.value = 1100 + 13000 * Math.exp(-Math.hypot(mx - ear.x, mz - ear.z) / 4);
   };
   move(x, z);
   return { input: air as AudioNode, move, remove: () => panner.disconnect() };
