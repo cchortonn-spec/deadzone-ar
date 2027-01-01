@@ -1,18 +1,35 @@
-# Deadzone AR (Stage 1)
-`npm install && npm run dev`. Camera and motion need HTTPS on a phone, so test on the Vercel URL.
+# Deadzone AR
 
-## Architecture
-- `game/config.ts` tuning values
-- `game/sensors.ts` motion permission and camera orientation
-- `game/World.tsx` spawning, enemy movement, raycast hits
-- `game/Game.tsx` camera feed, weapon state, HUD, screens
+A zombie shooter for your phone's browser. Zombies appear around you, on top of your camera picture. Turn around to find them, then tap Fire.
 
-## Limits
-- No WebXR yet (Stage 4). iPhone Safari has none, so tracking is rotation only: no anchoring or occlusion.
-- Zombies and pistol are placeholder shapes, and there is no audio yet (Stage 2).
+## Run it on your computer
 
-## Deploy
-    git init -b main && git add -A && git commit -m "Stage 1: playable prototype"
-    gh repo create deadzone-ar --private --source=. --push
-    npx vercel link && npx vercel git connect && npx vercel --prod
-Pushes to main then deploy to production; other branches get previews.
+You need [Node.js](https://nodejs.org) installed (choose the LTS version). Open a terminal in this folder, then:
+
+1. `npm install` downloads the parts the game needs. You only do this once.
+2. `npm run dev` starts the game. Open http://localhost:3000 in Chrome.
+
+Press **Play without camera** and drag the screen to look around. To stop the game, press Ctrl+C in the terminal.
+
+## Play it on a phone
+
+Phones only allow the camera and motion sensors on a secure web address (one starting with `https://`), so the game has to be published before you can test those.
+
+- It is built for Chrome on both Android and iPhone.
+- It follows which way you turn the phone, but not your steps. Zombies can't be fixed to a real spot in the room or hide behind furniture.
+- If you hear nothing on an iPhone, check that silent mode is off.
+
+## Where to change things
+
+| I want to change | Open this file |
+| --- | --- |
+| Colours, text sizes and screen styles | `app/globals.css` |
+| Damage, zombie speed, ammo, scoring, clothing colours | `game/config.ts` |
+| Words on the menus | `game/Menu.tsx` |
+| The display while playing | `game/Hud.tsx` |
+| Sounds | `game/sound.ts` |
+| How zombies move, and how models load | `game/models.ts` |
+| Spawning, hits and the pistol's movement | `game/World.tsx` |
+| The zombie and pistol shapes | `art/build_models.py` (needs Blender; run `blender -b -P art/build_models.py`) |
+
+Buttons come from ShadCN and live in `components/ui`.
